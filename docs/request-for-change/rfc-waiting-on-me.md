@@ -25,7 +25,11 @@ place; and that a crew-wide page fed by a new gateway-written record is a design
 change. Its first slice is
 [#52643](https://github.com/kirodotdev/KiroCrew/issues/52643) (the dashboard's
 approval list read through the Owner approval read). The agent-declared wait is
-[#20961](https://github.com/kirodotdev/KiroCrew/issues/20961) (`parked`).
+[#20961](https://github.com/kirodotdev/KiroCrew/issues/20961) (`parked`). Its
+open design is the waiting-on-you cards RFC,
+[#39294](https://github.com/kirodotdev/KiroCrew/pull/39294), with its Phase 1
+build in [#39616](https://github.com/kirodotdev/KiroCrew/pull/39616); this RFC
+builds on them (§3.4) and does not compete with them.
 
 **Where the code facts come from.** Every code fact was read at `origin/main`
 `5b9f7aa211`. A citation names the file and a symbol in it, not a line number,
@@ -66,7 +70,8 @@ and one list rendered at two scopes**:
   "what this chat waits on the owner for", for any listed chat rather than a
   Bot's DM thread only. It gains two item kinds beside its three: `approval`
   (from the #52643 read) and `ledger` (a work item with reason `approval` or
-  `needs_human`). An agent-declared wait (#20961) is a later, sixth kind.
+  `needs_human`). An agent's pinned "Action for you" ask (#39294, built in
+  #39616) is a later, sixth kind, `pinned`, read from that work's store.
 - **(B) One record.** The gateway writes a row-level record -- id, chat,
   kind, opened, cleared and why -- when an item opens or clears, modelled on
   `dashboard/crew_api_approval_records.py`: no question text, tool name or
@@ -107,9 +112,10 @@ updates and FYIs never appear. No Bot spends a model turn to build the list.
 unanswered question with `unansweredQuestion` from
 `website/src/pages/members/teamGroups.ts`. When the tail has no question but
 the live frame says the turn waits on the person (`needsInput`, set in
-`website/src/pages/members/useMembersPageTeams.ts` from `mateNeedsYouByKey` in
-`website/src/lib/crewMode.ts`, which counts `permission` and `question` tab
-statuses), it adds a card with no quote that says "Waiting on your reply --
+`website/src/pages/members/useMembersPageTeams.ts` from `liveNeedsYou`, which
+`website/src/pages/members/MembersPageRoster.tsx` computes with
+`mateNeedsYouByKey` from `website/src/lib/crewMode.ts`; that counts
+`permission` and `question` tab statuses), it adds a card with no quote that says "Waiting on your reply --
 open the chat to see what it needs". `waitingNames` unions both for the status
 strip's "Waiting on you · N questions". It covers one team, runs one tail read
 per member in the browser, and does not show what an approval is for.
@@ -195,10 +201,62 @@ RFC does not read it (§6).
   walks back to resurrect an older one. #10173 added a backward-scanning
   "Waiting on you" card and lane and was reverted (#10615). This RFC reads
   `[OPTIONS:]` only through `member_waiting._option_items`, which already
-  keeps that rule, and adds no scan.
+  keeps that rule, and adds no scan. #39294 asks for a new entry that lets a
+  blocked loop pin an ask instead of restating its options; this RFC needs no
+  ruling on that and reads pinned asks only if that ruling lands (§3.4).
 - [2026-11-02](../decisions/2026-11-02-an-ultra-mode-row-shows-only-what-needs-attention.md):
   an Ultra Mode row counts "N needs you" as approvals and questions. The count
   this RFC serves is the same set, so that row can read it unchanged.
+
+### 3.4 Related open work: waiting-on-you cards
+
+Neither of these is on main. Both were read at their open heads: #39294 at
+`1d3274c5f2`, #39616 at `7bc741eb9e`.
+
+- **[#39294](https://github.com/kirodotdev/KiroCrew/pull/39294)**
+  (`docs/request-for-change/rfc-waiting-on-you-cards.md`, `draft`) answers
+  #20961. An agent calls `waiting_on_you` (key, title, optional detail, 0-6
+  options) to pin an "Action for you" card above the composer, and
+  `waiting_on_you_clear` to remove it, up to 4 per session. The card is retired
+  by the owner's answer or any live owner message (`meta.human`), a dismissal,
+  the agent, or 7 days after its last change. It rejects #20961's end-of-turn
+  `[WAITING: …]` tag, because the tag would live only as long as the newest
+  reply. It keeps a conductor's ledger ask on `work_ask_record` and never pins a
+  card for one, so that one ask never has two records.
+- **[#39616](https://github.com/kirodotdev/KiroCrew/pull/39616)** is its
+  Phase 1 build. It adds a MAC'd store, `waiting_on_you.json`
+  (`dashboard/waiting_on_you.py` `WaitingStore`). Its routes are
+  `POST /api/agent-waiting/set` and `/clear` (route-access `waiting_on_you.set`
+  and `.clear`, `UNSTABLE`) and `.../waiting-on-you/{key}/dismiss`. It also adds
+  a slot payload field, `waiting_on_you: [{key, ask_id, title, options, ts}]`
+  (`dashboard/slot_projection.py`), and a `[WAITING ON YOU]` per-turn block.
+  Its readers are an "Action for you · title" status on the sidebar row, the
+  tab strip and grid panes, a `waiting` kind in the sidebar needs-me card
+  (`website/src/pages/chat-sidebar/needsMeCard.ts`), and the Questions tab.
+  `needs_input` and `mateNeedsYouByKey` are unchanged, so a pinned ask badges
+  no Bot on the Bots page. The PR conflicts with main and waits on #39294's
+  acceptance.
+- **Scope on #39294.** A maintainer asked how cards would work for conductors
+  and Bots, noting overlap with the Board and "too many cards to click". The
+  author offered to limit cards to plain chats, with the tool refusing in
+  conductor and Bot chats, and a reviewer asked for that narrower scope to be
+  written in. #39294 still needs a ruling on amending the 2026-09-13 decision
+  and a maintainer's sign-off on the design.
+
+What this means here:
+
+- **#39294 owns the declare side.** This RFC reserves no declare kind of its
+  own for #20961. A pinned ask becomes one more source kind, `pinned`, read
+  from `WaitingStore` (§7.1). This RFC adds no agent tool, no tag and no card.
+- **No double count with the ledger.** #39294 keeps ledger asks off cards, so
+  `ledger` and `pinned` never describe one ask.
+- **Its store already gives a pinned ask its age.** A pinned ask's
+  `opened_at` comes from the store's `ts`, and it survives a restart there.
+  The waiting record (§7.3) needs only that ask's id and clear reason, not a
+  second copy.
+- **If #39294 lands for plain chats only,** every `pinned` item is in a plain
+  chat. That is the "Chats" group of the page (§7.5), so the overlap with the
+  Board that the maintainer raised does not reach Bot or conductor rows here.
 
 ## 4. Why this is a large change
 
@@ -232,8 +290,8 @@ already see in that chat (§10).
 
 - Answering from the row. A row links to the card; approving from the list is
   #52653 and #36933.
-- A new "needs you" channel for agents. #20961 decides the declare side; this
-  RFC only reserves a kind for it (S5).
+- A new "needs you" channel for agents. #39294 owns the declare side
+  (§3.4); this RFC only reads its store as one more kind (S5).
 - Reading `panel_publish` or a Bot's free-form Dashboard fields. They carry no
   structured "needs you" value, and scraping them is what #54062 asks to stop.
 - Unanswered crew mail between Bots. Mail addressed to the owner can be a
@@ -255,8 +313,8 @@ One waiting item has one `kind`. The first three exist today in
 | `question` | `slot._question_pending`, `state._pending_questions` (`_card_items`) | the card is raised | answered or dismissed; an expired card stays until the next row (existing rule) |
 | `change_card` | pending change cards (`_change_cards`) | the card is raised | pressed (`applied`, `partial`, `failed`, `cancelled`) |
 | `approval` (new) | `state._pending_approvals` and `slot._approval_futures`, as the Owner approval read lists them after #52643 | the request is registered | decided, or ended (`expired`, `gateway_restart`), as `crew_api_approval_records` records it |
-| `ledger` (new) | a work item whose last report has `reason: approval` or `needs_human` and a current `ask` record (`work_ask_record`) | the conductor records the ask | a new worker report, `decide` or `close` (the rule in `docs/work-ledger.md` that releases the person-wait hold) |
-| `declared` (S5, #20961) | the agent's end-of-turn wait | the turn ends with it | the owner sends in that chat or dismisses it |
+| `ledger` (new) | a work item whose last report has `reason: approval` or `needs_human` and a current `ask` record (`work_ask_record`) | the conductor records the ask | a new worker report, `decide` or `close` (the rule in `src/kiro_crew/docs/work-ledger.md` that releases the person-wait hold) |
+| `pinned` (S5, after #39616) | an ask in `WaitingStore` (`waiting_on_you.json`), as the `waiting_on_you` slot field lists it | the agent calls `waiting_on_you` | the rules #39294 §3 sets: the owner answers or writes, dismisses it, the agent clears it, or 7 days pass |
 
 An `options` item is listed only while its chat's turn is not running, as
 `inferLane` and the Command Center already read it. A conductor's courtesy
@@ -269,10 +327,10 @@ The type is derived from the kind, never written by an agent:
 
 | type | kinds |
 |---|---|
-| `approve` | `approval` |
+| `approve` | `approval`, `ledger` with `reason: approval` |
 | `answer` | `question`, `options` |
-| `decide` | `change_card`, `ledger` with `reason: needs_human` |
-| `do` | `declared` (S5); `ledger` with `reason: approval` reads `approve` |
+| `decide` | `change_card`, `ledger` with `reason: needs_human`, `pinned` with options |
+| `do` | `pinned` with no options (an action card) |
 
 ### 7.3 The waiting record
 
@@ -292,7 +350,9 @@ read live from the chat when the list is served. After a restart, a record
 still open whose source is gone (an approval, a native card) is cleared with
 `gateway_restart`, as approval records already are; one whose source is a row
 in the transcript (`options`) or the ledger is re-derived and keeps its
-`opened_at`.
+`opened_at`. A `pinned` ask survives in its own store, so its record keeps
+`opened_at` from that store's `ts`. The source id is the ask's `ask_id`, so a
+re-declared ask is a new item and the old one clears `superseded`.
 
 The record is written by the same check `crewmate_feed` runs today -- after
 each growth of the chat's log, and when an approval or ledger ask changes --
@@ -358,7 +418,7 @@ abandonable.
 | **S2** | `member_waiting` reads any listed chat and gains `approval` and `ledger`; `GET /api/waiting`; no UI change. | A test raises one of each kind in three chats (a Bot thread, a plain chat, a conductor with a `needs_human` item) and reads six items; answering each removes it; an older `[OPTIONS:]` reply is never listed (2026-09-13). |
 | **S3** | `TeamView` inbox reads S2 filtered to the team; the `/waiting` page and sidebar badge behind a Feature Preview (off by default). | The team view's existing tests pass unchanged except the removed no-quote fallback; an approval appears with its purpose; the badge count equals `total`. |
 | **S4** | The waiting record on disk; `GET /v1/crew/owner/waiting`; Board lane header links to the page. | After a gateway restart an open `options` and `ledger` row keep `opened_at`; an approval row clears with `gateway_restart`; the record file holds no ask text (test greps it). |
-| **S5** | `declared` kind, once #20961 is ruled. | Blocked on #20961's design. |
+| **S5** | `pinned` kind, read from #39616's `WaitingStore` for the chats that store covers. | Blocked on #39294's acceptance and #39616 on main. A pinned ask appears once with type `do` or `decide` and leaves when #39294's rules retire it; a conductor's ledger ask is never also a `pinned` item. |
 
 S2 is the one that changes a shared reader. S3 and S4 are independent of each
 other once S2 is on main.
@@ -431,6 +491,14 @@ empty; restart the gateway mid-way for S4.
   not asks.
 - **A Bot rebuilding the list hourly.** Costs a model turn per run and cannot
   see approval cards.
+- **A separate `declared` kind for #20961's end-of-turn tag.** Rejected:
+  #39294 rejects the tag and declares asks
+  through a tool and a persisted store, so a second declare path would compete
+  with it. This RFC reads that store instead (S5).
+- **Fold this list into #39294's surfaces** (the needs-me card and the
+  Questions tab). They are per chat, or per live slot in one tab, so they do not
+  reach approvals or ledger asks in other chats. They can read this list for
+  their own slot instead.
 - **No record; serve live state only.** Simplest, and S2-S3 work without it.
   It loses ages across restarts and gives the CLI and Crew API nothing for a
   quiet thread. S4 is abandonable if a maintainer prefers this.
@@ -451,6 +519,10 @@ empty; restart the gateway mid-way for S4.
   or be listed without counting? It is not a question, but it does block.
 - **Q6. Feature Preview.** Which preview gates S3's page: a new one, or
   `crew_api_data`, which already gates S1?
+- **Q7. Pinned asks.** Once #39294 is accepted, should S5 list pinned asks on
+  this page? If #39294 is limited to plain chats, they would appear only in
+  the "Chats" group. The other option is to leave them to #39616's own
+  surfaces.
 
 ## Not verified
 
